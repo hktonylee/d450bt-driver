@@ -110,18 +110,20 @@ change_filter() {
 }
 
 main() {
-    local check_only=0 resume=0 server change=""
+    local check_only=0 resume=0 server description change=""
     case ${1:-} in
         --check) check_only=1; shift ;;
         --resume) resume=1; shift ;;
         --update|--rollback) change=$1; shift ;;
     esac
-    [[ $# == 2 ]] || die "Usage: $0 [--check|--resume|--update|--rollback] D450BT|WCZ245BT-experimental 'device-uri'"
+    [[ $# == 2 ]] || die "Usage: $0 [--check|--resume|--update|--rollback] D450BT|WCZ245BT 'device-uri' (use the existing queue name for legacy updates)"
     case $1 in
-        D450BT) queue=D450BT ;;
-        WCZ245BT-experimental)
-            queue=WCZ245BT-experimental
-            echo "Experimental only. WCZ identity and TSPL compatibility are unverified." >&2 ;;
+        D450BT)
+            queue=D450BT
+            description=D450BT ;;
+        WCZ245BT|WCZ245BT-experimental)
+            queue=$1
+            description='WCZ 245BT Thermal Label Printer' ;;
         *) die "Unknown model" ;;
     esac
     uri=$2
@@ -142,7 +144,7 @@ main() {
     [[ ! -L ppd && -f ppd/D450BT.ppd && ! -L ppd/D450BT.ppd ]] || die "Unsafe PPD"
     if [[ -n $change ]]; then
         [[ $queue == WCZ245BT-experimental && $uri == bluetooth://* ]] ||
-            die "This update only supports the experimental WCZ Bluetooth queue"
+            die "Update and rollback require the legacy WCZ Bluetooth queue"
         local_server
         check_existing
     else
@@ -195,7 +197,7 @@ main() {
     echo "Creating the unshared CUPS queue via $server..."
     echo "If CUPS asks for a root password, cancel with Ctrl+C."
     /usr/bin/sudo /usr/sbin/lpadmin -h "$server" -p "$queue" -E -v "$uri" \
-        -P "$stage/driver.ppd" -o printer-is-shared=false
+        -D "$description" -P "$stage/driver.ppd" -o printer-is-shared=false
     /usr/bin/lpstat -h "$server" -v "$queue"
 }
 

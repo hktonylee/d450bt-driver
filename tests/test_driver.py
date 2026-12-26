@@ -143,9 +143,9 @@ class Filter(unittest.TestCase):
         data = raster()
         baseline = run(data)
         for printer, uri, mode, size in [
-            ("WCZ245BT-experimental", "bluetooth://test", "WCZMode=Fast", 128),
+            ("WCZ245BT", "bluetooth://test", "WCZMode=Fast", 128),
             ("WCZ245BT-experimental", "bluetooth://test", "WCZMode=Standard", 32),
-            ("WCZ245BT-experimental", "usb://test", "WCZMode=Direct", 32),
+            ("WCZ245BT", "usb://test", "WCZMode=Direct", 32),
             ("D450BT", "bluetooth://test", "WCZMode=Direct", 32),
         ]:
             with patch.dict(os.environ, PRINTER=printer, DEVICE_URI=uri):
@@ -178,11 +178,13 @@ class Filter(unittest.TestCase):
             baseline = run(data, reply=":DONE")
         self.assertEqual(baseline.returncode, 0, baseline.stderr)
         self.assertTrue(baseline.stdout.endswith(b"SSSGETPRINTING\r\n"))
-        with patch.dict(os.environ, PRINTER="WCZ245BT-experimental", DEVICE_URI="bluetooth://test"):
-            result = run(data, reply=":DONE")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, baseline.stdout[:-len(b"SSSGETPRINTING\r\n")])
-        self.assertNotIn(b"pacing ", result.stderr)
+        for queue in ["WCZ245BT", "WCZ245BT-experimental"]:
+            with self.subTest(queue=queue):
+                with patch.dict(os.environ, PRINTER=queue, DEVICE_URI="bluetooth://test"):
+                    result = run(data, reply=":DONE")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, baseline.stdout[:-len(b"SSSGETPRINTING\r\n")])
+                self.assertNotIn(b"pacing ", result.stderr)
 
     @patch.dict(os.environ, PRINTER="WCZ245BT-experimental", DEVICE_URI="bluetooth://test")
     def test_wcz_short_write(self):
@@ -277,7 +279,7 @@ mock_info() {
             ("localhost:631", "bluetooth", empty, "", 0, True),
             ("/private/var/run/cups/cups.sock", "usb", empty, "", 0, True),
             (mac, "bluetooth", localized, "Lexmark_MC3224dwe", 0, True),
-            (mac, "bluetooth", localized, "wcz245bt-experimental", 0, False),
+            (mac, "bluetooth", localized, "wcz245bt", 0, False),
             (mac, "bluetooth", localized, "", 1, False),
             (mac, "bluetooth", "lpstat: Bad file descriptor", "", 0, False),
             (mac + ".other", "bluetooth", localized, "", 0, False),
@@ -287,7 +289,7 @@ mock_info() {
                 copy.write(mocks + script)
                 copy.flush()
                 result = subprocess.run(
-                    ["bash", copy.name, "--check", "WCZ245BT-experimental", scheme + "://test"],
+                    ["bash", copy.name, "--check", "WCZ245BT", scheme + "://test"],
                     env=dict(os.environ, SERVER=server, SCHEME=scheme, DIAGNOSTIC=message,
                              DESTINATIONS=names, LIST_STATUS=str(status)),
                     capture_output=True, text=True)
@@ -384,14 +386,15 @@ mock_sudo() {
                     self.assertTrue(calls[1].startswith("/usr/bin/install -S "))
                 else:
                     self.assertEqual(calls, [])
-            for mode, data, meta, existing, success in [
-                ("--resume", b"reviewed", "0:0:755", "", True),
-                ("--resume", b"changed", "0:0:755", "", False),
-                ("--resume", b"reviewed", "501:0:755", "", False),
-                ("--resume", b"reviewed", "0:0:777", "", False),
-                ("--resume", b"reviewed", "0:0:755", "D450BT", False),
-                ("", b"reviewed", "0:0:755", "", False),
-                ("--resume", None, "0:0:755", "", False),
+            for queue, mode, data, meta, existing, success in [
+                ("D450BT", "--resume", b"reviewed", "0:0:755", "", True),
+                ("WCZ245BT", "--resume", b"reviewed", "0:0:755", "", True),
+                ("D450BT", "--resume", b"changed", "0:0:755", "", False),
+                ("D450BT", "--resume", b"reviewed", "501:0:755", "", False),
+                ("D450BT", "--resume", b"reviewed", "0:0:777", "", False),
+                ("D450BT", "--resume", b"reviewed", "0:0:755", "D450BT", False),
+                ("D450BT", "", b"reviewed", "0:0:755", "", False),
+                ("D450BT", "--resume", None, "0:0:755", "", False),
             ]:
                 log.write_text("")
                 if data is None:
@@ -400,8 +403,8 @@ mock_sudo() {
                 else:
                     target.write_bytes(data)
                 result = subprocess.run(
-                    ["bash", copy, *mode.split(), "D450BT", "bluetooth://test"],
-                    input="D450BT\n", text=True, capture_output=True,
+                    ["bash", copy, *mode.split(), queue, "bluetooth://test"],
+                    input=queue + "\n", text=True, capture_output=True,
                     env=dict(os.environ, ROOT=folder, META=meta, EXISTING=existing, DENY="no"))
                 self.assertEqual(result.returncode == 0, success, result.stderr)
                 self.assertEqual(list(root.glob("d450bt.*")), [])
@@ -410,10 +413,12 @@ mock_sudo() {
                 if success:
                     self.assertEqual(len(calls), 2)
                     self.assertEqual(calls[0], "-v")
-                    self.assertTrue(calls[1].startswith("/usr/sbin/lpadmin -h /private/var/run/cupsd -p D450BT "))
+                    self.assertTrue(calls[1].startswith(f"/usr/sbin/lpadmin -h /private/var/run/cupsd -p {queue} "))
+                    description = "WCZ 245BT Thermal Label Printer" if queue == "WCZ245BT" else "D450BT"
+                    self.assertIn(f" -D {description} -P ", calls[1])
                     self.assertIn("printer-is-shared=false", calls[1])
                     denied = subprocess.run(
-                        result.args, input="D450BT\n", text=True, capture_output=True,
+                        result.args, input=queue + "\n", text=True, capture_output=True,
                         env=dict(os.environ, ROOT=folder, META=meta, EXISTING=existing, DENY="yes"))
                     self.assertEqual(denied.returncode, 1)
                     self.assertIn("Unauthorized", denied.stderr)
@@ -480,6 +485,13 @@ class Direct(unittest.TestCase):
                 bt_send.send(b"x", port, "D450BT")
         with self.assertRaises(ValueError):
             bt_send.send(bytes(bt_send.MAX_BYTES + 1), "/dev/cu.test", "D450BT")
+
+    def test_wcz_model(self):
+        for model in ["WCZ245BT", "WCZ245BT-experimental"]:
+            with patch("bt_send.os.open", side_effect=OSError("test device")) as open_port:
+                with self.assertRaisesRegex(OSError, "test device"):
+                    bt_send.send(b"x", "/dev/cu.test", model)
+                open_port.assert_called_once()
 
     @patch("bt_send.time.sleep")
     @patch("bt_send.select.select", return_value=([], [9], []))
