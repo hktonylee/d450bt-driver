@@ -32,7 +32,7 @@
  * CUPS_SC_CMD_DRAIN_OUTPUT side-channel request (50 ms timeout) so the
  * backend confirms delivery before more data is queued. That is real flow
  * control when the backend implements it, and degrades to time-based
- * pacing (50 ms/slice) when it does not. The experimental WCZ Bluetooth
+ * pacing (50 ms/slice) when it does not. The WCZ Bluetooth
  * queue defaults to one checked stream write without per-slice drains.
  *
  * Rendering (vendor "ColorOption"):
@@ -372,7 +372,8 @@ main(int argc, char *argv[])
    * from a Bluetooth URI alone. Some CUPS versions omit DEVICE_URI. */
   const char *printer = getenv("PRINTER");
   const char *uri = getenv("DEVICE_URI");
-  int wcz = printer && !strcmp(printer, "WCZ245BT-experimental") &&
+  int wcz = printer && (!strcmp(printer, "WCZ245BT") ||
+                        !strcmp(printer, "WCZ245BT-experimental")) &&
             (!uri || !strncmp(uri, "bluetooth://", 12));
   const char *profile = wcz ? OPT("WCZMode", "Direct") : "Strict";
   int fast = !strcasecmp(profile, "Fast");

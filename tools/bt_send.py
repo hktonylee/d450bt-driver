@@ -9,13 +9,13 @@ import sys
 import time
 
 MAX_BYTES = 1024 * 1024
-MODELS = ("D450BT", "WCZ245BT-experimental")
+MODELS = ("D450BT", "WCZ245BT", "WCZ245BT-experimental")
 
 
 def device_args(parser):
     parser.add_argument("--port", required=True, help="verified /dev/cu.NAME")
     parser.add_argument("--model", required=True, choices=MODELS,
-                        help="Operator identification only. WCZ is untested.")
+                        help="Operator identification only.")
 
 
 def read_file(path, limit):
@@ -34,8 +34,6 @@ def send(payload: bytes, port: str, model: str) -> None:
         raise ValueError("expected an explicit model and /dev/cu.NAME")
     if not 0 < len(payload) <= MAX_BYTES:
         raise ValueError("payload must be 1 byte to 1 MiB")
-    if model == MODELS[1]:
-        print("Experimental WCZ target. Protocol unverified.", file=sys.stderr)
     deadline = time.monotonic() + 180
     fd = os.open(port, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_NOFOLLOW)
     try:
